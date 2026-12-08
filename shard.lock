@@ -1,0 +1,30 @@
+version: 2.0
+shards:
+  ameba:
+    git: https://github.com/crystal-ameba/ameba.git
+    version: 1.7.0
+
+  krikri-aws-signer:
+    git: https://github.com/weirdbricks/krikri-aws-signer.git
+    version: 1.0.0+git.commit.82fd59dc9d1a4fb168f95b2996ac036e663e7e21
+
+  krikri-aws-ssm:
+    git: https://github.com/weirdbricks/krikri-aws-ssm.git
+    version: 1.1.0+git.commit.4334932ac87e3f017036560c968a57f5afe70f77
+
+  krikri-xml:
+    git: https://github.com/weirdbricks/krikri-xml.git
+    version: 1.0.0+git.commit.7805c124d375c8317d0d2d9b6a35cfa686c9429e
+
+  minitest:
+    git: https://github.com/weirdbricks/minitest.cr.git
+    version: 1.8.2+git.commit.07ca8dab675476c7ee5a274d684faa8e7954f434
+
+  openrsync-crystal-core:
+    git: https://github.com/weirdbricks/openrsync-crystal-core.git
+    version: 0.1.0+git.commit.73abcbd385e8129f8abe885b2632045fceb517a9
+
+  ssm-pipe-bridge:
+    git: https://github.com/weirdbricks/ssm-pipe-bridge.git
+    version: 0.1.0+git.commit.53fb1c513ca14563e8f4960fb66a89ee163a1316
+

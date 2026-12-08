@@ -1,0 +1,37 @@
+name: openrsync-crystal-ssm
+version: 0.1.0
+
+description: |
+  The AWS SSM transport for openrsync-crystal-core: opens a Session Manager
+  session, stages the pipe bridge on the target and carries the rsync
+  protocol over it, framed so the agent's terminal layer cannot truncate it.
+
+authors:
+  - Weirdbricks Contributors
+
+crystal: ">= 1.21.0"
+
+license: ISC
+
+targets:
+  openrsync-crystal-ssm:
+    main: src/cli.cr
+
+dependencies:
+  openrsync-crystal-core:
+    github: weirdbricks/openrsync-crystal-core
+    branch: main
+  ssm-pipe-bridge:
+    github: weirdbricks/ssm-pipe-bridge
+    tag: v0.1.2
+  krikri-aws-ssm:
+    github: weirdbricks/krikri-aws-ssm
+    tag: v1.1.0
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: "1.7.0"
+  minitest:
+    github: weirdbricks/minitest.cr
+    tag: v1.8.2-weirdbricks.1

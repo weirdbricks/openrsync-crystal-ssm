@@ -1,0 +1,11 @@
+openrsync-crystal-ssm
+
+The SSM transport for the openrsync Crystal port. It carries no third-party
+code: the protocol is the core shard's, the session client is krikri-aws-ssm
+(MIT), and the framing bridge is ssm-pipe-bridge (ISC), both installed as
+dependencies under their own licenses.
+
+The session sequencing (prepare the pty, stage the bridge, launch the runner,
+pump framed bytes, read the status file) follows krikri-playbook's
+SSM rsync transport, which is ours; it is reimplemented here against a channel
+interface instead of krikri's internals.

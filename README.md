@@ -1,0 +1,105 @@
+# openrsync-crystal-ssm
+
+The AWS [SSM][ssm] transport for
+[`openrsync-crystal-core`][core]: it opens a Session Manager session, stages a
+bridge on the target and carries the rsync protocol over it.
+
+An ssh target needs nothing from a transport beyond `ssh`. An SSM target has no
+ssh path, so this shard does what ssh would have: it runs the remote
+`rsync --server` command and hands the protocol a byte stream. A session's
+terminal cannot carry that protocol, which is what [`ssm-pipe-bridge`][bridge]
+exists for: the target-side binary gives the command real pipes and frames both
+directions.
+
+## What it does, in order
+
+1. **Open a session** through [`krikri-aws-ssm`][session], a native Session
+   Manager client (no AWS CLI, no `session-manager-plugin`), with the bulk
+   framing that shard measured: 16 KiB chunks and a 256 KiB send window,
+   because the service limits messages per second, not bytes.
+2. **Prepare the shell**: no echo, no prompt, no CR/LF translation, then a
+   marker. Nothing binary may be written before that marker, because until then
+   the pty is canonical and would truncate at `MAX_CANON` and split every LF.
+3. **Stage the bridge and the runner** in a per-user tree under a directory that
+   survives a `/tmp` remount, base64 over the session, content-hashed so a newer
+   controller never runs a stale bridge. Symlinks and foreign ownership are
+   refused before a byte is written.
+4. **Launch the runner**, which probes the bridge, switches the pty to raw mode
+   and prints the start marker — the signal that protocol bytes may flow.
+5. **Pump the protocol**: writes are the client's frames (a 4-byte big-endian
+   length and the bytes), reads are the bridge's padded frames, and a
+   zero-length frame closes the child's stdin.
+6. **Report the status** the runner's `EXIT` trap wrote to a file, read over a
+   fresh session: not every agent delivers an `ExitCode` payload. A missing file
+   falls back to ssh's 255, and the idle cap reports rsync's own 124.
+
+## Usage
+
+```crystal
+require "openrsync-crystal-ssm"
+
+settings = OpenRsyncCrystalSsm::Settings.new("i-0123456789abcdef0", region: "eu-west-1")
+
+outcome = OpenRsyncCrystalSsm::Transport.connect(settings, "--server --sender . /srv/src/") do |io|
+  # io is the stream the core speaks on; a Receiver writes to it, a Sender reads.
+end
+
+raise "rsync failed: #{outcome.stderr}" unless outcome.ok?
+```
+
+`Settings` carries the target, region, profile, SSM document, endpoint override,
+the idle timeout, and the two bulk values (`chunk_size`,
+`send_window_bytes`). `bridge_path` names the target binary to upload, which is
+`bin/ssm-pipe-bridge` beside this program by default.
+
+## Remote-shell mode
+
+rsync builds its own remote command line, so it needs a `--rsh` value:
+
+```sh
+OPENRSYNC_SSM_SETTINGS='{"target":"i-0123456789abcdef0","region":"eu-west-1"}' \
+  rsync -a --rsh 'openrsync-crystal-ssm __ssm_rsync_rsh' /srv/src/ host:/srv/dest/
+```
+
+The first word is the target, the rest is the command rsync would have run
+remotely. The settings travel in the environment, because rsync spawns its rsh
+with no arguments of ours — so nothing secret reaches a command line or a log.
+
+## Commands
+
+```sh
+shards install                        # once per clone
+make -C lib/ameba                     # builds lib/ameba/bin/ameba, once
+crystal run spec/all_spec.cr          # the suite; needs ../ssm-pipe-bridge/bin/ssm-pipe-bridge
+lib/ameba/bin/ameba --no-color        # lint: must be fully clean
+crystal tool format --check src spec  # format gate
+shards build                          # bin/openrsync-crystal-ssm
+```
+
+The suite needs no gateway: it stands a local pty in front of the same scripts a
+real target runs, so preparing the shell, staging through it, launching the
+runner and pumping framed bytes are all exercised for real. A live target is
+what `OPENRSYNC_SSM_LIVE=1` is for once a live spec exists; none does yet.
+
+The bridge binary is built by the sibling shard:
+
+```sh
+(cd ../ssm-pipe-bridge && shards build)
+```
+
+## Quality gates
+
+Every commit must have the formatter clean, ameba clean (no exclusions, no
+inline `# ameba:disable`) and be compiler-warning-free, deprecations included.
+A pre-commit hook enforces all three; enable it once per clone with
+`git config core.hooksPath .githooks`.
+
+## License
+
+ISC; see `LICENSE` and `NOTICE`. The dependencies keep their own licenses:
+`krikri-aws-ssm` is MIT, `ssm-pipe-bridge` and the core are ISC.
+
+[ssm]: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html
+[core]: https://github.com/weirdbricks/openrsync-crystal-core
+[bridge]: https://github.com/weirdbricks/ssm-pipe-bridge
+[session]: https://github.com/weirdbricks/krikri-aws-ssm
