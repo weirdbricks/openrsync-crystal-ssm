@@ -41,7 +41,17 @@ It is not a native SSH client and not an SSM client: the session comes from
 - **Statuses are rsync's and ssh's.** The runner's status file is
   authoritative (the agent does not always deliver `ExitCode`); a missing file
   is 255, the idle cap is 124, an unexecutable bridge 126, a pty that will not
-  go raw 125.
+  go raw 125. The reader waits up to 5 s for the file, because the runner
+  writes it from its `EXIT` trap after a drain delay and rsync's server leaves
+  that window open.
+- **The closing frame is best-effort.** A zero-length frame tells the bridge
+  its input is over, but rsync's server exits as soon as it has the goodbye and
+  the agent then closes the session under it. A dead session there is ignored:
+  the status file says how the run ended.
+- **The staging check owns only the per-user directory.** `/var/tmp` is
+  root-owned on every stock target, so requiring the base to be user-owned made
+  the documented default unusable; the base is checked for a symlink only, and
+  the per-user directory is checked (and chmodded) after `mkdir`.
 - **No `# ameba:disable`, no exclusions.** The hook enforces this.
 
 ## Commands
@@ -80,12 +90,13 @@ exclusions, no inline `# ameba:disable`, deprecations included.
 
 - The live half is `spec/live_target_spec.cr`, silent without its variables
   (`OPENRSYNC_SSM_LIVE=1`, `OPENRSYNC_SSM_TARGET`, `OPENRSYNC_SSM_REGION`,
-  optional profile/bridge/staging dir). It needs a real managed node; the
-  hermetic suite stays the CI gate.
-- `--compress` over SSM: the core can compress, and the pipe is transparent to
-  it. Measured over ssh on 2026-12-08 (33.6 MB plain vs 113 KB zlibx for a
-  32 MiB repetitive tree, byte-identical pull, within ~50 bytes of stock rsync);
-  over an SSM session itself nothing is measured yet.
+  optional profile/bridge/staging dir). It has been run against the
+  `krikri-aws-ssm` terraform target (AL2023, us-east-2) with three live tests
+  green; the hermetic suite stays the CI gate.
+- `--compress` over SSM: measured, not a gap any more. A 2 MiB repetitive
+  tree pushed over a live session at 2,097,850 bytes plain and 455 bytes with
+  `-z --compress-choice=zstd`; the pull was 2,097,854 and 459 bytes, contents
+  identical. (Over ssh, 2026-12-08: 33.6 MB plain vs 113 KB zlibx on 32 MiB.)
 - Resuming a dropped session mid-transfer; the current answer is to fail and let
   rsync's own retry ask again.
 

@@ -23,7 +23,11 @@ class StagingTest < Minitest::Test
     assert_includes script, "stat -c %u"
     assert_includes script, "exit #{Ssm::Staging::UNSAFE}"
     assert_includes script, "exit #{Ssm::Staging::MISSING}"
-    assert_includes script, "chmod 711"
+    # Only the per-user directory is chmodded: the base is root-owned on a
+    # stock target (`/var/tmp`), and a root-owned base is exactly where the
+    # documented default lives.
+    assert_includes script, "chmod 711 '/var/tmp/.u-openrsync-ssm'"
+    refute_includes script, "chmod 711 '/var/tmp'"
     # A stale run's leftovers are pruned.
     assert_includes script, "-mmin +60"
   end
@@ -46,8 +50,13 @@ class StagingTest < Minitest::Test
     end
   end
 
-  def test_taking_a_file_reads_it_and_only_then_removes_it
-    assert_equal "cat '/x/status' 2>/dev/null && rm -f '/x/status'",
-      Ssm::Staging.take_file_script("/x/status")
+  def test_taking_a_file_waits_for_it_then_reads_and_removes_it
+    script = Ssm::Staging.take_file_script("/x/status")
+
+    # The runner writes the status from its EXIT trap after a short drain
+    # delay, so the reader waits for it rather than calling it missing.
+    assert_includes script, "while [ ! -e '/x/status' ]"
+    assert_includes script, "sleep 0.5"
+    assert_includes script, "cat '/x/status' 2>/dev/null && rm -f '/x/status'"
   end
 end

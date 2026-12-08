@@ -88,7 +88,8 @@ OPENRSYNC_SSM_LIVE=1 OPENRSYNC_SSM_TARGET=i-0123456789abcdef0 \
 ```
 
 It opens real sessions against the named managed node: a stream round trip,
-the runner's status file, and a 1 MiB stream through the bulk framing.
+the runner's status file, and a 1 MiB stream through the bulk framing. It has
+been run against the `krikri-aws-ssm` terraform target (AL2023, us-east-2).
 `OPENRSYNC_SSM_BRIDGE` overrides the uploaded bridge (default: the sibling
 shard's `bin/ssm-pipe-bridge`) and `OPENRSYNC_SSM_STAGING_DIR` the target
 directory (default: `/var/tmp`). It skips silently without its variables.

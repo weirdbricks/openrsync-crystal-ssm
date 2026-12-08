@@ -63,7 +63,16 @@ module OpenRsyncCrystalSsm
       @closed_write = true
       header = Bytes.new(4)
       IO::ByteFormat::BigEndian.encode(0_u32, header)
-      @channel.write(String.new(header))
+      # A peer that has already ended the session has no stdin left to close:
+      # rsync's server exits as soon as it has the goodbye, and the agent then
+      # closes the session under this frame. The closing frame is best-effort,
+      # and the runner's status file is what says how the run ended, so a dead
+      # session here must not turn a finished transfer into a failure.
+      begin
+        @channel.write(String.new(header))
+      rescue OpenRsyncCrystalSsm::Error
+        # The session is gone; there is nothing to close.
+      end
     end
 
     def unbuffered_read(slice : Bytes) : Int32

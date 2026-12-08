@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "digest/sha256"
 
 # The live half: the same transport against a real SSM target. Nothing here
 # runs unless the operator names one, because a plain checkout has no AWS
@@ -100,7 +101,9 @@ class LiveTargetTest < Minitest::Test
 
       assert_equal 0, outcome.status, outcome.stderr
       assert_equal sent.size, received.size
-      assert_equal sent.to_s, received.to_s
+      # Digests rather than the bytes: a mismatch on a megabyte should print a
+      # number, not a megabyte of diff.
+      assert_equal Digest::SHA256.hexdigest(sent), Digest::SHA256.hexdigest(received.to_slice)
     ensure
       transport.close
     end

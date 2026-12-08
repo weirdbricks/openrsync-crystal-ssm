@@ -57,14 +57,19 @@ module OpenRsyncCrystalSsm
       changed = Shell.quote("staging path changed owner mid-setup")
       unsafe_file = Shell.quote("staged bridge is a symlink, not a regular file, or foreign-owned")
       String.build do |io|
+        # The base is only checked for a symlink: `/var/tmp` is root-owned on
+        # every stock target, and the per-user directory built under it is what
+        # must be ours. A base that had been replaced by a link could redirect
+        # the tree, so the link check stays.
         io << "for D in " << q_base << ' ' << q_dir << "; do "
-        io << "if [ -L \"$D\" ] || { [ -e \"$D\" ] && [ \"$(stat -c %u \"$D\")\" != \"$(id -u)\" ]; }; then "
+        io << "if [ -L \"$D\" ]; then "
         io << "echo " << foreign << " >&2; exit #{UNSAFE}; fi; done; "
+        io << "if [ -e " << q_dir << " ] && [ \"$(stat -c %u " << q_dir << ")\" != \"$(id -u)\" ]; then "
+        io << "echo " << foreign << " >&2; exit #{UNSAFE}; fi; "
         io << "mkdir -p " << q_dir << " || exit #{UNSAFE}; "
-        io << "for D in " << q_base << ' ' << q_dir << "; do "
-        io << "if [ \"$(stat -c %u \"$D\")\" != \"$(id -u)\" ]; then "
+        io << "if [ -L " << q_dir << " ] || [ \"$(stat -c %u " << q_dir << ")\" != \"$(id -u)\" ]; then "
         io << "echo " << changed << " >&2; exit #{UNSAFE}; fi; "
-        io << "chmod 711 \"$D\"; done; "
+        io << "chmod 711 " << q_dir << "; "
         # A run that died before its cleanup leaves files behind; an hour is
         # long enough that no live run is holding one.
         io << "for F in " << q_dir << "/ssm-pipe-bridge-* " << q_dir << "/openrsync-ssm-*; do "
@@ -100,10 +105,19 @@ module OpenRsyncCrystalSsm
     # The source that reads and removes the runner's status file.
     def take_file_script(path : String) : String
       quoted = Shell.quote(path)
+      # The runner exits, and its EXIT trap writes the status, only after it has
+      # given the agent a moment to drain the pty, so a reader that gets here
+      # first must wait for the file instead of calling it missing: rsync's
+      # server leaves that window open on every transfer. Ten half-seconds is
+      # longer than the runner's own delay.
+      #
       # Remove only after a successful read: a transport failure may still have
       # consumed the file, and the next attempt should find it rather than
       # nothing at all.
-      "cat #{quoted} 2>/dev/null && rm -f #{quoted}"
+      String.build do |io|
+        io << "i=0; while [ ! -e " << quoted << " ] && [ $i -lt 10 ]; do sleep 0.5; i=$((i+1)); done; "
+        io << "cat " << quoted << " 2>/dev/null && rm -f " << quoted
+      end
     end
   end
 end
