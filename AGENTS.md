@@ -78,10 +78,14 @@ exclusions, no inline `# ameba:disable`, deprecations included.
 
 ## What is not here yet
 
-- A live-target spec (an opt-in `OPENRSYNC_SSM_LIVE=1` run), so the AWS half is
-  compiled and reviewed but never exercised end to end in CI.
+- The live half is `spec/live_target_spec.cr`, silent without its variables
+  (`OPENRSYNC_SSM_LIVE=1`, `OPENRSYNC_SSM_TARGET`, `OPENRSYNC_SSM_REGION`,
+  optional profile/bridge/staging dir). It needs a real managed node; the
+  hermetic suite stays the CI gate.
 - `--compress` over SSM: the core can compress, and the pipe is transparent to
-  it, but nothing has measured the result over a session.
+  it. Measured over ssh on 2026-12-08 (33.6 MB plain vs 113 KB zlibx for a
+  32 MiB repetitive tree, byte-identical pull, within ~50 bytes of stock rsync);
+  over an SSM session itself nothing is measured yet.
 - Resuming a dropped session mid-transfer; the current answer is to fail and let
   rsync's own retry ask again.
 

@@ -78,8 +78,20 @@ shards build                          # bin/openrsync-crystal-ssm
 
 The suite needs no gateway: it stands a local pty in front of the same scripts a
 real target runs, so preparing the shell, staging through it, launching the
-runner and pumping framed bytes are all exercised for real. A live target is
-what `OPENRSYNC_SSM_LIVE=1` is for once a live spec exists; none does yet.
+runner and pumping framed bytes are all exercised for real. The live half is
+opt-in:
+
+```sh
+OPENRSYNC_SSM_LIVE=1 OPENRSYNC_SSM_TARGET=i-0123456789abcdef0 \
+  OPENRSYNC_SSM_REGION=us-east-2 OPENRSYNC_SSM_PROFILE=test \
+  crystal run spec/all_spec.cr
+```
+
+It opens real sessions against the named managed node: a stream round trip,
+the runner's status file, and a 1 MiB stream through the bulk framing.
+`OPENRSYNC_SSM_BRIDGE` overrides the uploaded bridge (default: the sibling
+shard's `bin/ssm-pipe-bridge`) and `OPENRSYNC_SSM_STAGING_DIR` the target
+directory (default: `/var/tmp`). It skips silently without its variables.
 
 The bridge binary is built by the sibling shard:
 
