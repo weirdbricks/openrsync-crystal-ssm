@@ -27,8 +27,21 @@ module OpenRsyncCrystalSsm
     # The marker travels as two words: this line is written while the pty still
     # echoes, so the echo of the command must not contain the concatenated
     # marker the caller waits for.
+    #
+    # The shell's history file belongs in this list for the same reason the
+    # prompt does: this shell is interactive, so every later line - the staging
+    # check, the base64 here-documents, the launch - is a line typed at it, and
+    # with stock defaults bash keeps those in `~/.bash_history`, where a couple
+    # of transfers push the target user's own commands out for good.
+    # `HISTFILE=/dev/null` rather than `set +o history`: the session shell is
+    # not always bash, and an option a shell does not know would print an error
+    # into the pty before the marker, while a variable assignment is valid in
+    # every shell (bash then writes its history to the null device on exit). It
+    # goes first, because it has to be in effect before any staging line is
+    # typed.
     def prepare_line(first : String, second : String) : String
       String.build do |io|
+        io << "HISTFILE=/dev/null; "
         io << "stty -echo 2>/dev/null; unset PROMPT_COMMAND; PS1=''; PS2=''; export TERM=dumb; "
         io << "stty -onlcr 2>/dev/null; "
         io << "printf '%s%s\\n' " << Shell.quote(first) << ' ' << Shell.quote(second)

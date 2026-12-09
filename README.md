@@ -17,9 +17,13 @@ directions.
    Manager client (no AWS CLI, no `session-manager-plugin`), with the bulk
    framing that shard measured: 16 KiB chunks and a 256 KiB send window,
    because the service limits messages per second, not bytes.
-2. **Prepare the shell**: no echo, no prompt, no CR/LF translation, then a
-   marker. Nothing binary may be written before that marker, because until then
-   the pty is canonical and would truncate at `MAX_CANON` and split every LF.
+2. **Prepare the shell**: no echo, no prompt, no history, no CR/LF translation,
+   then a marker. Nothing binary may be written before that marker, because
+   until then the pty is canonical and would truncate at `MAX_CANON` and split
+   every LF. The history file is sent away here because every later line is a
+   line typed at this interactive shell, and a shell keeps those: with stock
+   defaults a couple of transfers fill `~/.bash_history` and evict the target
+   user's own commands.
 3. **Stage the bridge and the runner** in a per-user tree under a directory that
    survives a `/tmp` remount, base64 over the session, content-hashed so a newer
    controller never runs a stale bridge. Symlinks and foreign ownership are

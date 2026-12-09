@@ -39,10 +39,13 @@ It is not a native SSH client and not an SSM client: the session comes from
 - **No session client here.** The Session Manager wire protocol, credentials
   and encryption are `krikri-aws-ssm`'s. `AwsChannel` is a thin adapter and must
   stay thin.
-- **Order is the protocol.** prepare (echo off, prompt off, no CR/LF, marker) →
-  stage → launch (probe, `stty raw`, start marker) → pump. Binary bytes may not
-  be written before the start marker: until `stty raw` the pty is canonical and
-  would truncate at `MAX_CANON` and split every LF. Never "simplify" the order.
+- **Order is the protocol.** prepare (echo off, prompt off, no history, no CR/LF,
+  marker) → stage → launch (probe, `stty raw`, start marker) → pump. Binary
+  bytes may not be written before the start marker: until `stty raw` the pty is
+  canonical and would truncate at `MAX_CANON` and split every LF. Never
+  "simplify" the order. The prepare line is written first because every later
+  line is a line typed at an interactive shell; it is where `HISTFILE` is sent
+  away, so nothing this shard types lands in the target user's `~/.bash_history`.
 - **A marker is never one word.** The prepare line is written while the pty
   still echoes, and a launch line can be echoed too, so markers travel as two
   quoted halves and the caller waits for their concatenation.

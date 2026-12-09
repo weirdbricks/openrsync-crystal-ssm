@@ -57,10 +57,20 @@ class LocalChannel < Ssm::Channel
     @buffer = Bytes.new(64 * 1024)
   end
 
-  def self.open : LocalChannel
+  # The shell's HOME, when the caller needs to read what the shell writes
+  # there. An interactive bash keeps its history in `$HOME/.bash_history`, so a
+  # spec that measures the history has to own the HOME - and the caller's own
+  # HISTFILE is dropped, or a CI host that points it somewhere else would hide
+  # the very thing being measured.
+  def self.open(home : String? = nil) : LocalChannel
     pty = KrikriAwsSsm::Testing::Pty.new
+    env = Hash(String, String?).new
+    if home
+      env["HOME"] = home
+      env["HISTFILE"] = nil
+    end
     process = Process.new("/bin/bash",
-      input: pty.slave, output: pty.slave, error: pty.slave)
+      input: pty.slave, output: pty.slave, error: pty.slave, env: env)
     pty.close_slave
     new(pty, process)
   end
@@ -81,6 +91,19 @@ class LocalChannel < Ssm::Channel
 
   def closed? : Bool
     @master.closed?
+  end
+
+  # Ends the shell the way a user does, so its own exit path runs: an
+  # interactive bash writes its history file there, which is what `close`
+  # cannot observe because a signalled shell writes nothing.
+  def exit_shell(timeout : Time::Span = 10.seconds) : Nil
+    write("exit\n")
+    deadline = Time.instant + timeout
+    until @process.terminated?
+      break if Time.instant > deadline
+      sleep 10.milliseconds
+    end
+    @process.wait rescue nil
   end
 
   # An interactive shell ignores SIGTERM, so ending this stand-in session
