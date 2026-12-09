@@ -25,11 +25,8 @@ class LiveTargetTest < Minitest::Test
     target = ENV["OPENRSYNC_SSM_TARGET"]?.presence
     skip "OPENRSYNC_SSM_LIVE=1 needs OPENRSYNC_SSM_TARGET" unless target
 
-    bridge = ENV["OPENRSYNC_SSM_BRIDGE"]? ||
-             File.expand_path(File.join(__DIR__, "..", "..", "ssm-pipe-bridge", "bin", "ssm-pipe-bridge"))
-    unless File.exists?(bridge)
-      skip "build the bridge first: (cd ../ssm-pipe-bridge && shards build)"
-    end
+    bridge = Bridge.find
+    skip "build the bridge first: (cd ../ssm-pipe-bridge && shards build)" unless bridge
 
     Ssm::Settings.new(target,
       region: ENV["OPENRSYNC_SSM_REGION"]? || "us-east-1",
