@@ -1,9 +1,11 @@
 require "json"
+require "openrsync-crystal-core/openrsync_crystal_core"
 require "krikri-aws-ssm"
 require "ssm-pipe-bridge"
 
 require "./openrsync_crystal_ssm/errors"
 require "./openrsync_crystal_ssm/shell"
+require "./openrsync_crystal_ssm/command"
 require "./openrsync_crystal_ssm/settings"
 require "./openrsync_crystal_ssm/session"
 require "./openrsync_crystal_ssm/runner"
@@ -21,7 +23,9 @@ require "./openrsync_crystal_ssm/transport"
 # are framed (see `ssm-pipe-bridge` for why the output direction needs a pad).
 #
 # The core speaks the protocol on any `IO`; this shard hands it one and reports
-# the session's exit status, ssh's way.
+# the session's exit status, ssh's way. `Command` is the one place the two meet
+# at build time: it asks the core what the remote `rsync --server` command line
+# is and quotes it for the target's shell.
 module OpenRsyncCrystalSsm
   VERSION = "0.1.0"
 end

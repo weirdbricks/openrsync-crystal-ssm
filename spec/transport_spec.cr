@@ -1,65 +1,13 @@
 require "./spec_helper"
 require "file_utils"
 
-# A session replaced by a local pty running the same shell a real target runs.
-# Everything the transport does to a session - preparing it, uploading through
-# it, launching the runner, pumping framed bytes - happens here for real, only
-# without a gateway in between.
-class LocalChannel < Ssm::Channel
-  getter master : IO::FileDescriptor
-
-  def initialize(@pty : KrikriAwsSsm::Testing::Pty, @process : Process)
-    @master = pty.master
-    @buffer = Bytes.new(64 * 1024)
-  end
-
-  def self.open : LocalChannel
-    pty = KrikriAwsSsm::Testing::Pty.new
-    process = Process.new("/bin/bash",
-      input: pty.slave, output: pty.slave, error: pty.slave)
-    pty.close_slave
-    new(pty, process)
-  end
-
-  def write(text : String) : Nil
-    @master.write(text.to_slice)
-    @master.flush
-  end
-
-  def read? : Bytes?
-    count = @master.read(@buffer)
-    return if count.zero?
-
-    @buffer[0, count].dup
-  rescue IO::Error
-    nil
-  end
-
-  def closed? : Bool
-    @master.closed?
-  end
-
-  # An interactive shell ignores SIGTERM, so ending this stand-in session
-  # needs the signal that cannot be ignored.
-  def close : Nil
-    @process.signal(Signal::KILL) rescue nil
-    @process.wait rescue nil
-    @pty.close unless @pty.master.closed?
-  end
-end
-
 class TransportTest < Minitest::Test
   # A staging root under the test's own temp tree, so nothing is left in
   # /var/tmp, and the bridge this repository's sibling shard builds.
   private def with_transport(&)
     root = File.join(Dir.tempdir, "openrsync-ssm-#{Random::Secure.hex(6)}")
     Dir.mkdir_p(root)
-    bridge = File.expand_path(File.join(__DIR__, "..", "..", "ssm-pipe-bridge", "bin", "ssm-pipe-bridge"))
-    unless File.exists?(bridge)
-      raise "build the bridge first: (cd ../ssm-pipe-bridge && shards build)"
-    end
-
-    settings = Ssm::Settings.new("i-test", staging_dir: File.join(root, "stage"), bridge_path: bridge)
+    settings = Ssm::Settings.new("i-test", staging_dir: File.join(root, "stage"), bridge_path: Bridge.path)
     begin
       yield settings, root
     ensure
@@ -118,6 +66,23 @@ class TransportTest < Minitest::Test
 
       assert_equal Ssm::Transport::BRIDGE_UNEXECUTABLE, outcome.status
       assert_includes outcome.stderr, "cannot execute"
+    end
+  end
+
+  # A remote command's own diagnostics arrive on stderr, which a session cannot
+  # carry beside the protocol: the bridge writes them to a file and the
+  # transport reports that file as the outcome's stderr. It is the only channel
+  # a peer's refusal ("unknown option", a batch conflict) has, so it has to
+  # survive the run.
+  def test_the_target_stderr_is_reported_beside_the_status
+    with_transport do |settings, _root|
+      transport = Ssm::Transport.new(settings) { LocalChannel.open }
+      transport.open("sh -c 'printf \"no such option\\n\" >&2; exit 1'")
+      outcome = transport.finish
+      transport.close
+
+      assert_equal 1, outcome.status
+      assert_includes outcome.stderr, "no such option"
     end
   end
 end
