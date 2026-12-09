@@ -40,7 +40,12 @@ require "openrsync-crystal-ssm"
 
 settings = OpenRsyncCrystalSsm::Settings.new("i-0123456789abcdef0", region: "eu-west-1")
 
-outcome = OpenRsyncCrystalSsm::Transport.connect(settings, "--server --sender . /srv/src/") do |io|
+# What the remote end runs, built by the core and quoted for the target's
+# shell: `:receiver` is *this* side's role, so a pull names the remote sources.
+line = OpenRsyncCrystalSsm::Command.build(options, :receiver,
+  sources: ["/srv/src/"], protocol: 31)
+
+outcome = OpenRsyncCrystalSsm::Transport.connect(settings, line.command) do |io|
   # io is the stream the core speaks on; a Receiver writes to it, a Sender reads.
 end
 
@@ -51,6 +56,45 @@ raise "rsync failed: #{outcome.stderr}" unless outcome.ok?
 the idle timeout, and the two bulk values (`chunk_size`,
 `send_window_bytes`). `bridge_path` names the target binary to upload, which is
 `bin/ssm-pipe-bridge` beside this program by default.
+
+## The remote command line
+
+Two things write one. rsync builds its own for a `--rsh` transport and hands it
+over already quoted for a login shell, and that string is spliced verbatim. A
+library caller has no rsync to do it, so `Command.build` asks the core for the
+argv — `ServerArgs`, openrsync's `fargs_cmdline()` — and quotes each word for
+the target's shell, because a session's shell is what splits it again.
+
+Which options are this shard's business is decided by what a *session* is, not
+by what a *file* is. The ones that change how the connection is framed travel
+through here, spelled as stock rsync 3.5.0 spells them (measured through a
+logging stand-in for ssh):
+
+- **`--inc-recursive`** is the `i` letter in the `-e` capability string, and it
+  is what asks the peer for a chunked file list. `Command.build` leaves the
+  answer to `Options#inc_recurse?` — rsync's own `set_allow_inc_recurse()`,
+  which disarms it for a delete timing or a file-list shape that cannot take a
+  list arriving mid-transfer — and `Line#inc_recurse?` reports what was used,
+  because the session has to be built with the same answer
+  (`Session.new(inc_recurse_requested:)`).
+- **`--secluded-args`** (`-s`) stops the command line at the letter: the full
+  stop and the paths travel over the connection instead, which is
+  `Line#arguments`, to be handed to the core's `Handshake.client(arguments:)`.
+  Nothing about it reaches a target shell.
+- **a named `--checksum-choice`** is a word the core writes from
+  `Options#checksum_choice` (and naming one drops the `v` letter that would
+  otherwise ask for the name lists); the transfer then sizes every digest from
+  the name it settled on.
+
+Everything else the core carries is a file's business, and crosses this shard as
+opaque protocol bytes or as words the peer's own parser reads: far-end
+`--files-from` lists, xattr filter rules, `--fsync`, `--preallocate`,
+`--open-noatime`, `--max-alloc`, `--log-file`, `--out-format`, the file-list
+shape options, `--append`, `--delay-updates`, batch files and the ACL half of
+`--fake-super`. Two of them are worth knowing about because a session is what
+makes them possible: `--secluded-args` and `--files-from=-` both read from the
+server's own stdin, which is exactly the real pipe the bridge gives it — a
+terminal alone could not carry them.
 
 ## Remote-shell mode
 
@@ -70,7 +114,7 @@ with no arguments of ours — so nothing secret reaches a command line or a log.
 ```sh
 shards install                        # once per clone
 make -C lib/ameba                     # builds lib/ameba/bin/ameba, once
-crystal run spec/all_spec.cr          # the suite; needs ../ssm-pipe-bridge/bin/ssm-pipe-bridge
+crystal run spec/all_spec.cr          # the suite; needs the sibling bridge binary
 lib/ameba/bin/ameba --no-color        # lint: must be fully clean
 crystal tool format --check src spec  # format gate
 shards build                          # bin/openrsync-crystal-ssm
@@ -78,7 +122,9 @@ shards build                          # bin/openrsync-crystal-ssm
 
 The suite needs no gateway: it stands a local pty in front of the same scripts a
 real target runs, so preparing the shell, staging through it, launching the
-runner and pumping framed bytes are all exercised for real. The live half is
+runner and pumping framed bytes are all exercised for real. It looks for the
+bridge beside this checkout and beside the checkout a git worktree of it belongs
+to; `OPENRSYNC_SSM_BRIDGE` names one anywhere else. The live half is
 opt-in:
 
 ```sh

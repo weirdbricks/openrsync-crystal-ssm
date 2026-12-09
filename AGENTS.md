@@ -20,6 +20,22 @@ It is not a native SSH client and not an SSM client: the session comes from
   receiver and the remote argv builder are the core's. This shard carries bytes
   and reports statuses. If something needs to know what a frame means, it
   belongs in core.
+- **The command line is the core's, quoted here.** `Command` asks
+  `ServerArgs.build` for the words and adds only the quoting the target's shell
+  needs. Never spell `--server` flags in this shard, and never re-spell a word
+  the core wrote: rsync's own line, which arrives through `--rsh`, is spliced
+  byte for byte.
+- **A transport forwards framing, not metadata.** The options that change how
+  the connection is carried are this shard's business and are forwarded as stock
+  rsync 3.5.0 writes them: `--inc-recursive` (the `i` letter, paired with
+  `Session.new(inc_recurse_requested:)` through `Command::Line#inc_recurse?`)
+  and `--secluded-args` (which stops the line at `-s` and moves the rest onto
+  the connection, into `Command::Line#arguments`). A named
+  `--checksum-choice` is the core's word. Everything else the core gained -
+  `--files-from`, xattr filters, `--fsync`/`--preallocate`/`--open-noatime`/
+  `--max-alloc`/`--log-file`/`--out-format`, the file-list shape options,
+  `--append`, `--delay-updates`, batch files, the ACL half of `--fake-super` -
+  is a file's business and crosses this shard as opaque bytes.
 - **No session client here.** The Session Manager wire protocol, credentials
   and encryption are `krikri-aws-ssm`'s. `AwsChannel` is a thin adapter and must
   stay thin.
@@ -60,7 +76,9 @@ It is not a native SSH client and not an SSM client: the session comes from
 shards install                        # once per clone
 make -C lib/ameba                     # builds lib/ameba/bin/ameba, once
 (cd ../ssm-pipe-bridge && shards build)  # the target binary the specs upload
-crystal run spec/all_spec.cr          # the suite (minitest fork)
+crystal run spec/all_spec.cr          # the suite (minitest fork); the bridge is
+                                      # found beside this checkout or named in
+                                      # OPENRSYNC_SSM_BRIDGE
 lib/ameba/bin/ameba --no-color        # must be fully clean
 crystal tool format --check src spec
 shards build                          # bin/openrsync-crystal-ssm
@@ -71,12 +89,14 @@ with krikri), **not** std `Spec`. minitest registers tests in-process and runs
 them from an `at_exit` hook, so a new spec file has to be required from
 `spec/all_spec.cr`.
 
-The suite is hermetic: `spec/transport_spec.cr` stands a local pty in front of
-the same scripts a real target runs, so preparing the shell, staging through it,
-launching the runner and pumping framed bytes are all real. It needs the bridge
-binary built (above) and nothing else - no AWS credentials, no gateway. A live
-target is what an opt-in spec would use; none exists yet, and adding one must
-skip silently without its environment variable.
+The suite is hermetic: `spec/spec_helper.cr` carries a `LocalChannel` that stands
+a local pty in front of the same scripts a real target runs, so preparing the
+shell, staging through it, launching the runner and pumping framed bytes are all
+real. It needs the bridge binary built (above) and nothing else - no AWS
+credentials, no gateway. `spec/remote_line_spec.cr` also runs the stock `rsync`
+binary locally (through a logging stand-in for ssh) and skips itself when there
+is none. The one live spec is `spec/live_target_spec.cr`; it skips silently
+without its environment variables.
 
 ## Gates
 
@@ -99,6 +119,19 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   identical. (Over ssh, 2026-12-08: 33.6 MB plain vs 113 KB zlibx on 32 MiB.)
 - Resuming a dropped session mid-transfer; the current answer is to fail and let
   rsync's own retry ask again.
+- The chunked file list `--inc-recursive` asks for has not been run over a live
+  session yet. It is carried the same way as everything else - opaque protocol
+  bytes - and the remote command line and the session's own answer are paired
+  through `Command::Line#inc_recurse?`, but the measurement over a real agent is
+  still owed.
+- `spec/remote_line_spec.cr` measures the remote command lines stock rsync
+  writes with a logging stand-in for ssh and drives them through a stand-in
+  session; it skips itself when `rsync` is not on `PATH`. The suite still needs
+  no gateway.
+- `shard.lock` records the `v0.3.0` core tag's commit. Until that tag is
+  published on GitHub, a fresh `shards install` cannot resolve it; the
+  workaround for a local checkout is an uncommitted `shard.override.yml` with a
+  `path:` to the core's working tree.
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [bridge]: https://github.com/weirdbricks/ssm-pipe-bridge

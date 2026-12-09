@@ -4,6 +4,7 @@
 # one file has to require every spec: add a require here when adding a spec.
 require "./spec_helper"
 require "./shell_spec"
+require "./command_spec"
 require "./settings_spec"
 require "./runner_spec"
 require "./staging_spec"
