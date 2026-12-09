@@ -84,7 +84,12 @@ module OpenRsyncCrystalSsm
               protocol : Int32 = DEFAULT_PROTOCOL,
               inc_recurse : Bool? = nil,
               protect_args : Bool = false) : Line
-      chunked = inc_recurse.nil? ? OpenRsyncCrystalCore::ServerArgs.asks_for_inc_recurse?(options, protocol) : inc_recurse
+      # The core's rule is the reference's own asymmetry, so it is asked with
+      # the direction this line runs in: a receiving side loses the letter for a
+      # delete timing that cannot take a list arriving mid-transfer, a sending
+      # side does not.
+      chunked = inc_recurse.nil? ? OpenRsyncCrystalCore::ServerArgs.asks_for_inc_recurse?(
+        options, protocol, OpenRsyncCrystalCore::TransferRole.for(mode)) : inc_recurse
       argv = OpenRsyncCrystalCore::ServerArgs.build(options, mode,
         sources: sources, sink: sink, verbose: verbose, protocol: protocol,
         inc_recurse: chunked, protect_args: protect_args)

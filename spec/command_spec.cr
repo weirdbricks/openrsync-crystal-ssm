@@ -56,14 +56,20 @@ class CommandTest < Minitest::Test
     assert_includes line.command, "-e.ifxCv"
   end
 
-  # rsync's own disarm list: a delete timing that needs the whole list in hand
-  # cannot have one arriving mid-transfer.
-  def test_a_delete_timing_that_needs_the_whole_list_disarms_the_letter
+  # rsync's own disarm list, which is asymmetric: a delete timing that needs the
+  # whole list in hand takes the letter from a *receiving* side (a pull) and
+  # leaves a sending side's alone, because only that side's own generator needs
+  # the list before its first byte.
+  def test_a_delete_timing_that_needs_the_whole_list_disarms_a_pull_only
     before = archive.copy_with(del: OpenRsyncCrystalCore::DeleteMode::Before)
-    line = Ssm::Command.build(before, :sender, sink: "/d/", protocol: 31)
+    pulled = Ssm::Command.build(before, :receiver, sources: ["/s/"], protocol: 31)
 
-    refute line.inc_recurse?
-    refute_includes line.command, "-e.ifxCv"
+    refute pulled.inc_recurse?
+    refute_includes pulled.command, "-e.ifxCv"
+
+    pushed = Ssm::Command.build(before, :sender, sink: "/d/", protocol: 31)
+    assert pushed.inc_recurse?
+    assert_includes pushed.command, "-e.ifxCv"
   end
 
   # Below protocol 30 there is no capability string to put the letter in, and
