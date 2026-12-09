@@ -5,3 +5,7 @@
 /doc/
 /lib/
 *.dwarf
+
+# A local `path:` override for a dependency that is not published yet. It names
+# machine-specific paths, so it is never committed.
+shard.override.yml
