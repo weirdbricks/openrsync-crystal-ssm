@@ -68,4 +68,21 @@ class TransportTest < Minitest::Test
       assert_includes outcome.stderr, "cannot execute"
     end
   end
+
+  # A remote command's own diagnostics arrive on stderr, which a session cannot
+  # carry beside the protocol: the bridge writes them to a file and the
+  # transport reports that file as the outcome's stderr. It is the only channel
+  # a peer's refusal ("unknown option", a batch conflict) has, so it has to
+  # survive the run.
+  def test_the_target_stderr_is_reported_beside_the_status
+    with_transport do |settings, _root|
+      transport = Ssm::Transport.new(settings) { LocalChannel.open }
+      transport.open("sh -c 'printf \"no such option\\n\" >&2; exit 1'")
+      outcome = transport.finish
+      transport.close
+
+      assert_equal 1, outcome.status
+      assert_includes outcome.stderr, "no such option"
+    end
+  end
 end
