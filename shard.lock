@@ -22,7 +22,7 @@ shards:
 
   openrsync-crystal-core:
     git: https://github.com/weirdbricks/openrsync-crystal-core.git
-    version: 0.1.0+git.commit.6146bdeb679c853ed79278975e495cec28a0bf2c
+    version: 0.3.0+git.commit.5c0c8346f3f8095f7f7e63d04c79dc57549ffd54
 
   ssm-pipe-bridge:
     git: https://github.com/weirdbricks/ssm-pipe-bridge.git
