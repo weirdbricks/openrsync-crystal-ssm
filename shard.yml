@@ -20,7 +20,7 @@ targets:
 dependencies:
   openrsync-crystal-core:
     github: weirdbricks/openrsync-crystal-core
-    tag: v0.1.0
+    tag: v0.2.0
   ssm-pipe-bridge:
     github: weirdbricks/ssm-pipe-bridge
     tag: v0.1.2
