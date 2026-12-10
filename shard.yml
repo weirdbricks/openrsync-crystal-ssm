@@ -16,6 +16,7 @@ license: ISC
 targets:
   openrsync-crystal-ssm:
     main: src/cli.cr
+    flags: --release
 
 dependencies:
   openrsync-crystal-core:
