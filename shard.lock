@@ -23,7 +23,7 @@ shards:
 
   openrsync-crystal-core: # Overridden
     path: /home/labros/git_work/openrsync-crystal-core
-    version: 0.6.1
+    version: 0.7.0
 
   ssm-pipe-bridge:
     git: https://github.com/weirdbricks/ssm-pipe-bridge.git
