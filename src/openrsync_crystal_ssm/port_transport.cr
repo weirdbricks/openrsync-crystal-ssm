@@ -6,24 +6,13 @@ module OpenRsyncCrystalSsm
   # it dials to the document's port on the target. Opened on an rsync daemon's
   # port, a stream *is* a daemon connection: no bridge binary is staged, no
   # shell is prepared, and protocol bytes are plain socket bytes in both
-  # directions. What the daemon still needs is its own preamble, captured
-  # from stock rsync 3.5.0 in `spec/port_transport_spec.cr`: the client
-  # answers the banner with its own, names the module, sends `--server` and
-  # the rest of the server command as NUL-terminated words ending in an empty
-  # word, and the daemon's `@RSYNCD: OK` is where the core's handshake takes
-  # over - with one caveat measured against rsync 3.5.0: a daemon does not
-  # speak the ssh-mode version exchange the core's `Handshake.client`
-  # implements (it sends its flag varint first, then reads the client's
-  # version as a varint, then the digest lists). The core has no daemon-mode
-  # client handshake yet, and adding protocol logic here would break this
-  # shard's hard rule, so the bytes after `@RSYNCD: OK` are the caller's to
-  # drive once core grows one; until then this transport carries the
-  # preamble and the stream, and `finish` reports the preamble's verdict.
-  # Which words those are is the core's `ServerArgs.build` - the same
-  # builder the bridge path's `Command` uses - with the module path in place
-  # of the sink (or the sources, on a pull): a daemon takes
-  # `testmod/<path>` as its last word and reads everything after it as
-  # already inside the module.
+  # directions. The daemon-mode exchange itself - banner, module line,
+  # `@ERROR:` refusal, server words, then the flags/version/lists/seed
+  # exchange - is the core's `Handshake.daemon_client`, settling a `Session`
+  # exactly as the ssh-mode `Handshake.client` does. This shard only carries
+  # the stream and supplies the words: `ServerArgs.daemon_words` builds them
+  # from the transfer's `Options`, the module name and the path below it, so
+  # no `--server` flag is ever spelled here.
   class PortTransport
     # What one smux transfer left behind, in rsync's and ssh's status words
     # exactly as the bridge path reports them.
@@ -55,31 +44,69 @@ module OpenRsyncCrystalSsm
 
     # Opens one forwarded stream for the transfer *options* describe, in
     # *mode* (`:sender` for a push, `:receiver` for a pull - this side's
-    # role, as `Command.build` takes it), yields it, finishes and reports.
+    # role, as `ServerArgs.daemon_words` takes it), runs the core's
+    # daemon-mode handshake on it, yields the settled session, then finishes
+    # and reports. A daemon that refuses the handshake - an `@ERROR:` line,
+    # EOF, a listen port with nothing behind it - never reaches the block:
+    # the refusal text the core raised with is reported at ssh's 255, as
+    # `finish` reports it. Errors inside the block are the caller's and
+    # propagate.
     def self.connect(settings : Settings, options : OpenRsyncCrystalCore::Options,
-                     mode : Symbol = :sender, & : IO ->) : Outcome
+                     mode : Symbol = :sender, protocol : Int32 = OpenRsyncCrystalCore::Session::DEFAULT_PROTOCOL, & : OpenRsyncCrystalCore::Session ->) : Outcome
       transport = new(settings)
-      begin
-        io = transport.open(options, mode)
-        yield io
-        transport.finish
-      ensure
-        transport.close
-      end
+      run_connect(transport, options, mode, protocol) { |session| yield session }
     end
 
-    # Opens the session and stream, runs the daemon preamble for the
-    # transfer and returns the stream. A daemon that refuses - an
-    # `@ERROR:` line, EOF, a listen port with nothing behind it - is a
-    # failed transfer whose text `finish` reports at ssh's 255, not an
-    # exception: the caller reports statuses.
-    def open(options : OpenRsyncCrystalCore::Options, mode : Symbol = :sender) : IO
-      mux, session = open_mux
-      @session = session
+    # The same, over a mux a caller opened itself - the seam a spec stands
+    # on, and the seam a caller who already holds a port-forwarding session
+    # would use.
+    def self.connect(settings : Settings, factory : MuxFactory,
+                     options : OpenRsyncCrystalCore::Options,
+                     mode : Symbol = :sender, protocol : Int32 = OpenRsyncCrystalCore::Session::DEFAULT_PROTOCOL, & : OpenRsyncCrystalCore::Session ->) : Outcome
+      transport = new(settings, &factory)
+      run_connect(transport, options, mode, protocol) { |session| yield session }
+    end
+
+    private def self.run_connect(transport : PortTransport,
+                                 options : OpenRsyncCrystalCore::Options,
+                                 mode : Symbol, protocol : Int32, &) : Outcome
+      begin
+        session = transport.open_session(options, mode, protocol)
+      rescue OpenRsyncCrystalCore::ProtocolError
+        return transport.finish
+      rescue Error
+        return transport.finish
+      end
+      yield session
+      transport.finish
+    ensure
+      transport.close
+    end
+
+    # Opens the session and stream, runs the daemon-mode handshake for the
+    # transfer and returns the settled session, ready for the core's
+    # `Sender` or `Receiver` to run on it. Configuration is validated
+    # before any session is opened. A refused handshake raises as core
+    # raised it (the daemon's `@ERROR:` text as a `ProtocolError`), or as
+    # this shard's `Error` for a dial that never connected; `finish`
+    # reports both at 255, which is how `connect` reports them.
+    def open_session(options : OpenRsyncCrystalCore::Options,
+                     mode : Symbol = :sender,
+                     protocol : Int32 = OpenRsyncCrystalCore::Session::DEFAULT_PROTOCOL) : OpenRsyncCrystalCore::Session
+      mod = @settings.daemon_module
+      raise Error.new("the smux daemon path needs a module; name one in Settings#daemon_module") unless mod
+      role = transfer_role(mode)
+      mux, port_session = open_mux
+      @session = port_session
       stream = mux.open_stream
       @stream = stream
-      daemon_preamble(stream, options, mode)
-      stream
+      daemon_session(stream, options, mode, mod, role, protocol)
+    rescue ex : OpenRsyncCrystalCore::ProtocolError
+      @stderr = refused_text(ex)
+      raise ex
+    rescue ex : IO::Error
+      @stderr = refused_text(ex)
+      raise Error.new(@stderr)
     end
 
     # Closes the stream (its FIN is the daemon's end of input, exactly the
@@ -89,7 +116,7 @@ module OpenRsyncCrystalSsm
     def finish : Outcome
       stream = @stream
       unless stream
-        return Outcome.new(Transport::SSH_FAILURE, "the smux transfer was never opened")
+        return Outcome.new(Transport::SSH_FAILURE, @stderr.empty? ? "the smux transfer was never opened" : @stderr)
       end
       stderr = @stderr
       status = 0
@@ -113,63 +140,62 @@ module OpenRsyncCrystalSsm
       @session = nil
     end
 
-    # The daemon preamble, word stream and all. The words are the core's
-    # server command for this transfer, with the module path where the
-    # bridge path's shell would put the sink or source: stock's daemon form
-    # is one word, `testmod/dl/`, and a path after it is read inside the
-    # module. `Command.build` already put the sink at the end of its line;
-    # the daemon form replaces that last word with the module-joined one,
-    # because the daemon has no shell to join them and no second path word
-    # to read.
-    private def daemon_preamble(stream : IO, options : OpenRsyncCrystalCore::Options,
-                                mode : Symbol) : Nil
-      mod = @settings.daemon_module
-      raise Error.new("the smux daemon path needs a module; name one in Settings#daemon_module") unless mod
+    # The settled session for one daemon transfer: the core builds the
+    # session from the options (compression and the named choices travel
+    # with it, as they do on the bridge path's line) and the core's
+    # daemon-mode handshake owns the whole exchange over the stream.
+    private def daemon_session(stream : IO, options : OpenRsyncCrystalCore::Options,
+                               mode : Symbol, mod : String,
+                               role : OpenRsyncCrystalCore::TransferRole,
+                               protocol : Int32) : OpenRsyncCrystalCore::Session
       path = @settings.daemon_path || ""
-      joined = path.empty? ? mod : "#{mod}/#{path}"
-      banner = read_line(stream)
-      unless banner
-        @stderr = refused_text(stream)
-        return
-      end
-      unless banner.starts_with?("@RSYNCD:")
-        @stderr = banner.strip
-        return
-      end
-      stream.write("#{banner}\n".to_slice)
-      stream.write("#{mod}\n".to_slice)
-      words = daemon_words(options, mode, joined)
-      words.each do |word|
-        stream.write(word.to_slice)
-        stream.write(Bytes[0_u8])
-      end
-      stream.write(Bytes[0_u8])
-      stream.flush
-      answer = read_line(stream)
-      unless answer && answer.strip == "@RSYNCD: OK"
-        @stderr = answer ? answer.strip : refused_text(stream)
-      end
-    rescue ex : IO::Error
-      @stderr = ex.message.to_s
+      inc = OpenRsyncCrystalCore::ServerArgs.asks_for_inc_recurse?(options, protocol, role)
+      session = OpenRsyncCrystalCore::Session.new(
+        OpenRsyncCrystalCore::Wire.new(stream),
+        local_version: protocol,
+        wants_compression: options.compression?,
+        compression_choice: options.compress_choice,
+        compression_level_request: options.compress_level,
+        inc_recurse_requested: inc,
+        checksum_choice: options.checksum_choice,
+        generator_messages: reports_per_file?(options, role))
+      words = daemon_words(options, mode, mod, path, protocol, inc)
+      OpenRsyncCrystalCore::Handshake.daemon_client(session, module: mod, words: words)
+      session
     end
 
     # The core's server words for this transfer, daemon-shaped: the module
     # path as the final word instead of a bare sink/source, exactly as
-    # stock's remote line for a daemon carries it. The core's builder leads
-    # with the program name (`rsync`), which a daemon's argument parser
-    # takes as its first argument - and stock's client never sends it, so
-    # the words start at `--server`, as the capture in the spec shows.
+    # stock's remote line for a daemon carries it. A push names the sink
+    # below the module; a pull names the sources below it.
     private def daemon_words(options : OpenRsyncCrystalCore::Options, mode : Symbol,
-                             joined : String) : Array(String)
-      argv = OpenRsyncCrystalCore::ServerArgs.build(options, mode,
-        sources: [] of String, sink: joined)
-      # A pull's sources are its paths; the daemon form names them as words
-      # after the module word's path, so rebuild with them when pulling.
+                             mod : String, path : String, protocol : Int32,
+                             inc : Bool) : Array(String)
       if mode == :receiver
-        argv = OpenRsyncCrystalCore::ServerArgs.build(options, mode,
-          sources: [joined])
+        OpenRsyncCrystalCore::ServerArgs.daemon_words(options, mode,
+          module_name: mod, sources: [path], protocol: protocol, inc_recurse: inc)
+      else
+        OpenRsyncCrystalCore::ServerArgs.daemon_words(options, mode,
+          module_name: mod, sink: path, protocol: protocol, inc_recurse: inc)
       end
-      argv.reject(&.==("rsync"))
+    end
+
+    # Whether this receiving client must read per-file success messages:
+    # the core's own test (`Server.reports_per_file?` for its sending
+    # server; `Session#generator_messages?` frames the client's writes
+    # below protocol 30 on the same answer). This side receiving a pull
+    # is a sender in the protocol's terms, so it reads them.
+    private def reports_per_file?(options : OpenRsyncCrystalCore::Options,
+                                  role : OpenRsyncCrystalCore::TransferRole) : Bool
+      role.receiver? && options.removes_sources?
+    end
+
+    private def transfer_role(mode : Symbol) : OpenRsyncCrystalCore::TransferRole
+      case mode
+      when :sender   then OpenRsyncCrystalCore::TransferRole::Sender
+      when :receiver then OpenRsyncCrystalCore::TransferRole::Receiver
+      else                raise Error.new("the smux daemon mode must be :sender or :receiver, not #{mode.inspect}")
+      end
     end
 
     private def open_mux : {KrikriAwsSsm::Smux::Mux, KrikriAwsSsm::PortForwardingSession?}
@@ -178,27 +204,18 @@ module OpenRsyncCrystalSsm
       raise Error.new("cannot open an SSM port-forwarding session to #{@settings.target}: #{ex.message}")
     end
 
-    # One LF-terminated line, byte at a time so nothing past it is consumed:
-    # the bytes after `@RSYNCD: OK` are the handshake's, and a buffered
-    # reader here would eat them.
-    private def read_line(stream : IO) : String?
-      buffer = Bytes.new(1)
-      line = IO::Memory.new
-      loop do
-        count = stream.read(buffer)
-        return if count.zero?
-        char = buffer[0].chr
-        return line.to_s if char == '\n'
-        line.write_byte(buffer[0]) if line.size < 8192
+    # The text a refusal left behind: the agent's dial failure when the
+    # stream was refused before a byte moved, the daemon's own words when
+    # it sent any (an `@ERROR:` line names the module it refused), and the
+    # greeting's end when nothing answered at all.
+    private def refused_text(ex : Exception) : String
+      stream = @stream
+      if stream && stream.refused?
+        return "the SSM agent could not connect to port #{@settings.daemon_port} on #{@settings.target}"
       end
-    end
-
-    private def refused_text(stream : IO) : String
-      if stream.is_a?(KrikriAwsSsm::Smux::Stream) && stream.refused?
-        "the SSM agent could not connect to port #{@settings.daemon_port} on #{@settings.target}"
-      else
-        "the rsync daemon on port #{@settings.daemon_port} closed the connection during its greeting"
-      end
+      text = ex.message.to_s.strip
+      return text unless text.empty?
+      "the rsync daemon on port #{@settings.daemon_port} closed the connection during its greeting"
     end
   end
 end
