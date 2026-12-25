@@ -147,10 +147,13 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   `Handshake.daemon_client` (core #298, on `main` - this shard pins the core
   by branch until a release carries it); this shard supplies only the words
   (`ServerArgs.daemon_words`) and the stream. The hermetic spec pushes and
-  pulls against a local stock daemon over a mux pair, plain and `-z`. A
-  real-target smux measurement is still owed the same way as the live bridge
-  half: `spec/live_target_spec.cr`'s smux test, gated on
-  `OPENRSYNC_SSM_LIVE_SMUX=1` with `OPENRSYNC_SSM_TARGET`,
+  pulls against a local stock daemon over a mux pair, plain and `-z`. The
+  live half has now been measured too (2026-12-25): `spec/live_target_spec.cr`'s
+  smux test, gated on `OPENRSYNC_SSM_LIVE_SMUX=1` with `OPENRSYNC_SSM_TARGET`,
   `OPENRSYNC_SSM_DAEMON_MODULE` and optional `OPENRSYNC_SSM_DAEMON_PORT`,
-  pushes and pulls compressed against the target's daemon. There is no
-  staging on this path to assert against.
+  pushed and pulled compressed against stock rsync 3.5.2's daemon on the
+  krikri terraform target (AL2023, us-east-2) over a real port-forwarding
+  session, contents identical, nothing staged on the target. The terraform
+  there now installs the daemon in user_data; note its module tree must be
+  writable by the daemon's dropped user (`nobody`) or transfers fail with
+  Permission denied. There is no staging on this path to assert against.
