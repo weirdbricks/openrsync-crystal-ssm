@@ -35,4 +35,32 @@ class SettingsTest < Minitest::Test
   def test_a_non_positive_timeout_is_refused
     assert_raises(ArgumentError) { Ssm::Settings.new("i-1", timeout: 0) }
   end
+
+  def test_the_bridge_path_is_the_default
+    refute Ssm::Settings.new("i-1").smux?
+    refute Ssm::Settings.new("i-1", transport_mode: :bridge).smux?
+    assert Ssm::Settings.new("i-1", transport_mode: :smux).smux?
+  end
+
+  def test_a_named_daemon_module_selects_the_smux_path
+    assert Ssm::Settings.new("i-1", daemon_module: "tree").smux?
+    refute Ssm::Settings.new("i-1", transport_mode: :bridge, daemon_module: "tree").smux?
+  end
+
+  def test_the_port_settings_carry_the_daemon_endpoint
+    ports = Ssm::Settings.new("i-1", daemon_port: 8730, daemon_module: "tree").port_forwarding_settings
+    assert_equal "i-1", ports.target
+    assert_equal 8730, ports.remote_port
+  end
+
+  def test_a_daemon_path_without_a_module_is_refused
+    assert_raises(ArgumentError) { Ssm::Settings.new("i-1", daemon_path: "dl/") }
+  end
+
+  def test_an_unusable_daemon_endpoint_is_refused
+    assert_raises(ArgumentError) { Ssm::Settings.new("i-1", daemon_port: 0) }
+    assert_raises(ArgumentError) { Ssm::Settings.new("i-1", daemon_port: 99_000) }
+    assert_raises(ArgumentError) { Ssm::Settings.new("i-1", daemon_module: "a/b") }
+    assert_raises(ArgumentError) { Ssm::Settings.new("i-1", transport_mode: :carrier_pigeon) }
+  end
 end

@@ -37,6 +37,41 @@ directions.
    fresh session: not every agent delivers an `ExitCode` payload. A missing file
    falls back to ssh's 255, and the idle cap reports rsync's own 124.
 
+## The smux path
+
+Against a target running its own `rsync --daemon`, none of the pty work is
+needed: a port-forwarding session carries multiplexed smux streams over the
+same data channel, and the agent dials the daemon's port for each one. No
+binary is staged, no shell is prepared, no exit status is read from a file —
+the stream *is* a daemon connection. This shard runs the daemon preamble
+(banner answered with itself, module name, the core's `--server` words,
+`@RSYNCD: OK`) — captured byte-for-byte from stock rsync 3.5.0 and pinned
+in `spec/port_transport_spec.cr` against a real local daemon — and the
+bridge path remains the fallback for targets with no daemon listening.
+One boundary is measured, not assumed: a daemon does not speak the
+ssh-mode version exchange the core's `Handshake.client` implements (it
+sends its flag varint first and reads the client's version after), and
+the core has no daemon-mode client handshake yet. Adding protocol logic
+here would break this shard's hard rule, so the bytes after
+`@RSYNCD: OK` are core's to grow; until then this path carries the
+preamble and the stream, and issue #2's live push/pull acceptance stays
+owed on a core daemon handshake, not claimed here.
+
+```crystal
+settings = OpenRsyncCrystalSsm::Settings.new("i-0123456789abcdef0",
+  region: "eu-west-1", daemon_port: 873, daemon_module: "tree", daemon_path: "dl/")
+
+outcome = OpenRsyncCrystalSsm::PortTransport.connect(settings, options, :sender) do |io|
+  # io is a plain forwarded stream, preamble already exchanged; the caller
+  # drives the protocol on it (see the boundary above).
+end
+```
+
+Naming a `daemon_module` selects this path; `transport_mode: :bridge` or
+`:smux` says it outright. A refused dial or an `@ERROR:` answer reports at
+ssh's 255 with the daemon's own text. `--rsh` mode carries the same choice
+as `"transport_mode":"smux"` (or just the module) in its settings JSON.
+
 ## Usage
 
 ```crystal

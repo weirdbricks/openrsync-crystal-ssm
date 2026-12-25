@@ -139,3 +139,16 @@ exclusions, no inline `# ameba:disable`, deprecations included.
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [bridge]: https://github.com/weirdbricks/ssm-pipe-bridge
 [session]: https://github.com/weirdbricks/krikri-aws-ssm
+
+- The smux path (`PortTransport`) is the daemon variant of the same
+  transport: a port-forwarding session's stream to the target's rsync daemon
+  port, no bridge staged and nothing uploaded. It is selected by naming a
+  `daemon_module` (or `transport_mode: :smux`); the bridge path stays the
+  fallback and the default. The daemon preamble it writes was captured from
+  stock rsync 3.5.0; changing it means recapturing. A real-target smux
+  measurement is still owed the same way as the live bridge half.
+- The daemon-mode client handshake does not exist in core yet (a daemon
+  sends its flag varint first and reads the client's version as a varint
+  after; core's `Handshake.client` is the ssh-mode exchange). Until core
+  grows one, `PortTransport` carries the preamble and the stream only, and
+  issue #2's live push/pull acceptance is owed there, not claimed here.

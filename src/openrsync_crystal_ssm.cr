@@ -11,6 +11,7 @@ require "./openrsync_crystal_ssm/session"
 require "./openrsync_crystal_ssm/runner"
 require "./openrsync_crystal_ssm/staging"
 require "./openrsync_crystal_ssm/pipe"
+require "./openrsync_crystal_ssm/port_transport"
 require "./openrsync_crystal_ssm/transport"
 
 # The AWS SSM transport for the openrsync Crystal port.

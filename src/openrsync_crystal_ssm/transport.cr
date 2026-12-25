@@ -62,8 +62,10 @@ module OpenRsyncCrystalSsm
 
     # Opens a transfer for *command* (the remote server command line, already
     # quoted for a remote shell), yields the stream the core speaks on, then
-    # finishes the session and reports what it left.
-    def self.connect(settings : Settings, command : String, & : Pipe ->) : Outcome
+    # finishes the session and reports what it left. This is the bridge
+    # path's entry point; the smux path is `PortTransport.connect`, which
+    # takes the core's `Options` because a daemon has no shell to quote for.
+    def self.connect(settings : Settings, command : String, & : IO ->) : Outcome
       transport = new(settings)
       begin
         io = transport.open(command)

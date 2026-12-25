@@ -10,7 +10,7 @@ shards:
 
   krikri-aws-ssm:
     git: https://github.com/weirdbricks/krikri-aws-ssm.git
-    version: 1.1.0+git.commit.4334932ac87e3f017036560c968a57f5afe70f77
+    version: 1.2.0+git.commit.173b3f3f1022ee6764559e1f1059e5d8dc491cda
 
   krikri-xml:
     git: https://github.com/weirdbricks/krikri-xml.git
