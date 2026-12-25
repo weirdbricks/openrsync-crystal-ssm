@@ -4,6 +4,10 @@ shards:
     git: https://github.com/crystal-ameba/ameba.git
     version: 1.7.0
 
+  beryl:
+    git: https://github.com/amberframework/beryl.git
+    version: 0.2.14+git.commit.eb0a5eb6a8451dc29e582e73df839934a12eb53c
+
   krikri-aws-signer:
     git: https://github.com/weirdbricks/krikri-aws-signer.git
     version: 1.0.0+git.commit.82fd59dc9d1a4fb168f95b2996ac036e663e7e21
@@ -22,7 +26,7 @@ shards:
 
   openrsync-crystal-core:
     git: https://github.com/weirdbricks/openrsync-crystal-core.git
-    version: 0.7.2
+    version: 0.7.4+git.commit.b75d0c77496bd3283b6cfd770f231da20a06fbf3
 
   ssm-pipe-bridge:
     git: https://github.com/weirdbricks/ssm-pipe-bridge.git

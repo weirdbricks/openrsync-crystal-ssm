@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "digest/sha256"
+require "file_utils"
 
 # The live half: the same transport against a real SSM target. Nothing here
 # runs unless the operator names one, because a plain checkout has no AWS
@@ -14,6 +15,11 @@ require "digest/sha256"
 # `OPENRSYNC_SSM_BRIDGE` names the bridge binary to upload (default: the
 # sibling shard's `bin/ssm-pipe-bridge`), and `OPENRSYNC_SSM_STAGING_DIR` the
 # target directory to stage into (default: /var/tmp).
+#
+# The smux half is gated separately and needs no bridge at all - that is the
+# point of the path. It runs only with `OPENRSYNC_SSM_LIVE_SMUX=1`, a target
+# running stock `rsync --daemon` on `OPENRSYNC_SSM_DAEMON_PORT` (default 873)
+# serving `OPENRSYNC_SSM_DAEMON_MODULE`, and the usual target/region/profile.
 class LiveTargetTest < Minitest::Test
   # Where a session's shell protocol and the bridge can live. A live target
   # must run an SSM agent that is registered as a managed node, and it must
@@ -78,6 +84,60 @@ class LiveTargetTest < Minitest::Test
       assert_equal 7, outcome.status
     ensure
       transport.close
+    end
+  end
+
+  # The smux path against a real target: a port-forwarding session to the
+  # daemon's own port, no bridge staged, no shell prepared. Skips silently
+  # unless the operator opts in and names a daemon module.
+  private def live_smux_settings(path : String?) : Ssm::Settings
+    unless ENV["OPENRSYNC_SSM_LIVE_SMUX"]? == "1"
+      skip "set OPENRSYNC_SSM_LIVE_SMUX=1 to run the smux path against a real target"
+    end
+    target = ENV["OPENRSYNC_SSM_TARGET"]?.presence
+    skip "OPENRSYNC_SSM_LIVE_SMUX=1 needs OPENRSYNC_SSM_TARGET" unless target
+    mod = ENV["OPENRSYNC_SSM_DAEMON_MODULE"]?.presence
+    skip "OPENRSYNC_SSM_LIVE_SMUX=1 needs OPENRSYNC_SSM_DAEMON_MODULE" unless mod
+
+    Ssm::Settings.new(target,
+      region: ENV["OPENRSYNC_SSM_REGION"]? || "us-east-1",
+      profile: ENV["OPENRSYNC_SSM_PROFILE"]?,
+      transport_mode: :smux,
+      daemon_port: (ENV["OPENRSYNC_SSM_DAEMON_PORT"]?.try(&.to_i?) || Ssm::Settings::DEFAULT_DAEMON_PORT),
+      daemon_module: mod,
+      daemon_path: path)
+  end
+
+  private def smux_options(compressed : Bool) : OpenRsyncCrystalCore::Options
+    OpenRsyncCrystalCore::Options.new(recursive: true, preserve_times: true,
+      preserve_perms: true, compress: compressed)
+  end
+
+  # One push and one pull against the target's stock daemon over smux,
+  # compressed: the file that lands back is the file that was sent.
+  def test_a_push_and_pull_over_smux_against_a_real_daemon
+    settings = live_smux_settings("")
+    root = Dir.tempdir
+    local_dir = File.join(root, "openrsync-ssm-live-#{Random::Secure.hex(6)}")
+    Dir.mkdir_p(local_dir)
+    begin
+      File.write(File.join(local_dir, "live.txt"), "pushed live over smux\n")
+      options = smux_options(true)
+      push = Ssm::PortTransport.connect(settings, options, :sender) do |session|
+        OpenRsyncCrystalCore::Sender.new(session, options, [File.join(local_dir, "live.txt")]).run
+      end
+      assert_equal 0, push.status, push.stderr
+
+      dest = File.join(local_dir, "dest")
+      Dir.mkdir_p(dest)
+      pull_settings = live_smux_settings("live.txt")
+      pull = Ssm::PortTransport.connect(pull_settings, options, :receiver) do |session|
+        OpenRsyncCrystalCore::Receiver.new(session, options, dest, sources: ["live.txt"]).run
+      end
+      assert_equal 0, pull.status, pull.stderr
+      assert_equal "pushed live over smux\n", File.read(File.join(dest, "live.txt"))
+    ensure
+      FileUtils.rm_rf(local_dir)
     end
   end
 

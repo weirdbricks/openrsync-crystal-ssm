@@ -131,10 +131,9 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   writes with a logging stand-in for ssh and drives them through a stand-in
   session; it skips itself when `rsync` is not on `PATH`. The suite still needs
   no gateway.
-- `shard.lock` records the `v0.3.0` core tag's commit. Until that tag is
-  published on GitHub, a fresh `shards install` cannot resolve it; the
-  workaround for a local checkout is an uncommitted `shard.override.yml` with a
-  `path:` to the core's working tree.
+- `shard.lock` pins the core by branch (`main`) until a release carries
+  the daemon-mode handshake (core #298); switch the pin to that release's
+  version when it publishes.
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [bridge]: https://github.com/weirdbricks/ssm-pipe-bridge
@@ -144,11 +143,17 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   transport: a port-forwarding session's stream to the target's rsync daemon
   port, no bridge staged and nothing uploaded. It is selected by naming a
   `daemon_module` (or `transport_mode: :smux`); the bridge path stays the
-  fallback and the default. The daemon preamble it writes was captured from
-  stock rsync 3.5.0; changing it means recapturing. A real-target smux
-  measurement is still owed the same way as the live bridge half.
-- The daemon-mode client handshake does not exist in core yet (a daemon
-  sends its flag varint first and reads the client's version as a varint
-  after; core's `Handshake.client` is the ssh-mode exchange). Until core
-  grows one, `PortTransport` carries the preamble and the stream only, and
-  issue #2's live push/pull acceptance is owed there, not claimed here.
+  fallback and the default. The daemon-mode exchange itself is the core's
+  `Handshake.daemon_client` (core #298, on `main` - this shard pins the core
+  by branch until a release carries it); this shard supplies only the words
+  (`ServerArgs.daemon_words`) and the stream. The hermetic spec pushes and
+  pulls against a local stock daemon over a mux pair, plain and `-z`. The
+  live half has now been measured too (2026-12-25): `spec/live_target_spec.cr`'s
+  smux test, gated on `OPENRSYNC_SSM_LIVE_SMUX=1` with `OPENRSYNC_SSM_TARGET`,
+  `OPENRSYNC_SSM_DAEMON_MODULE` and optional `OPENRSYNC_SSM_DAEMON_PORT`,
+  pushed and pulled compressed against stock rsync 3.5.2's daemon on the
+  krikri terraform target (AL2023, us-east-2) over a real port-forwarding
+  session, contents identical, nothing staged on the target. The terraform
+  there now installs the daemon in user_data; note its module tree must be
+  writable by the daemon's dropped user (`nobody`) or transfers fail with
+  Permission denied. There is no staging on this path to assert against.
