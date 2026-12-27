@@ -131,9 +131,8 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   writes with a logging stand-in for ssh and drives them through a stand-in
   session; it skips itself when `rsync` is not on `PATH`. The suite still needs
   no gateway.
-- `shard.lock` pins the core by branch (`main`) until a release carries
-  the daemon-mode handshake (core #298); switch the pin to that release's
-  version when it publishes.
+- `shard.lock` pins the core to the `~> 0.8.0` release, which carries the
+  daemon-mode handshake (core #298).
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [bridge]: https://github.com/weirdbricks/ssm-pipe-bridge
@@ -144,8 +143,8 @@ exclusions, no inline `# ameba:disable`, deprecations included.
   port, no bridge staged and nothing uploaded. It is selected by naming a
   `daemon_module` (or `transport_mode: :smux`); the bridge path stays the
   fallback and the default. The daemon-mode exchange itself is the core's
-  `Handshake.daemon_client` (core #298, on `main` - this shard pins the core
-  by branch until a release carries it); this shard supplies only the words
+  `Handshake.daemon_client` (core #298, included in the `~> 0.8.0` release this
+  shard pins); this shard supplies only the words
   (`ServerArgs.daemon_words`) and the stream. The hermetic spec pushes and
   pulls against a local stock daemon over a mux pair, plain and `-z`. The
   live half has now been measured too (2026-12-25): `spec/live_target_spec.cr`'s

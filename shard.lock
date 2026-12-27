@@ -2,7 +2,7 @@ version: 2.0
 shards:
   ameba:
     git: https://github.com/crystal-ameba/ameba.git
-    version: 1.7.0
+    version: 1.7.1
 
   beryl:
     git: https://github.com/amberframework/beryl.git
@@ -26,9 +26,13 @@ shards:
 
   openrsync-crystal-core:
     git: https://github.com/weirdbricks/openrsync-crystal-core.git
-    version: 0.7.4+git.commit.b75d0c77496bd3283b6cfd770f231da20a06fbf3
+    version: 0.8.0
 
   ssm-pipe-bridge:
     git: https://github.com/weirdbricks/ssm-pipe-bridge.git
     version: 0.1.0+git.commit.53fb1c513ca14563e8f4960fb66a89ee163a1316
+
+  zstd:
+    git: https://github.com/weirdbricks/zstd.cr.git
+    version: 0.2.0+git.commit.3fddf08794cc8fce0890e83688ab3f0946cb3e94
 

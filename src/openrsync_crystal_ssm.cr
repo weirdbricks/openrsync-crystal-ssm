@@ -28,5 +28,5 @@ require "./openrsync_crystal_ssm/transport"
 # at build time: it asks the core what the remote `rsync --server` command line
 # is and quotes it for the target's shell.
 module OpenRsyncCrystalSsm
-  VERSION = "0.1.0"
+  VERSION = "0.2.0"
 end
